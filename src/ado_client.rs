@@ -15,7 +15,7 @@ pub mod builds;
 mod pull_requests;
 mod work_items;
 
-pub use pull_requests::reviewer_entry;
+pub use pull_requests::{reviewer_entry, validate_attachment_name};
 
 #[derive(Debug, Clone)]
 pub struct HttpRequest {

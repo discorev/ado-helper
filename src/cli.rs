@@ -10,6 +10,12 @@ pub enum PullRequestTarget {
     Number(i64),
     Url(String),
 }
+/// Where `pr download-attachments` writes: into a directory (file names kept) or one exact path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AttachmentDestination {
+    Directory(String),
+    File(String),
+}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WorkItemQuery {
     Wiql(String),
@@ -229,6 +235,16 @@ pub enum CliCommand {
         profile: Option<String>,
         iteration: Option<i64>,
     },
+    PrAttachments {
+        target: PullRequestTarget,
+        profile: Option<String>,
+    },
+    PrDownloadAttachments {
+        target: PullRequestTarget,
+        profile: Option<String>,
+        name: Option<String>,
+        destination: AttachmentDestination,
+    },
     PrClone {
         target: PullRequestTarget,
         profile: Option<String>,
@@ -370,6 +386,8 @@ pub fn parse(arguments: &[String]) -> Result<CliCommand> {
         ("pr", "vote") => parse_pr_vote(args),
         ("pr", "thread-status") => parse_pr_thread_status(args),
         ("pr", "changes") => parse_changes(args),
+        ("pr", "attachments") => parse_pr_attachments(args),
+        ("pr", "download-attachments") => parse_pr_download_attachments(args),
         ("pr", "clone") => parse_checkout(args, true),
         ("pr", "diff") => parse_checkout(args, false),
         ("pr", "comment") => parse_comment(args),
@@ -1101,6 +1119,45 @@ fn parse_changes(args: &[String]) -> Result<CliCommand> {
         target,
         profile,
         iteration,
+    })
+}
+fn parse_pr_attachments(args: &[String]) -> Result<CliCommand> {
+    let mut v = common(args, &["--profile"])?;
+    Ok(CliCommand::PrAttachments {
+        target: v.target()?,
+        profile: v.take("--profile"),
+    })
+}
+fn parse_pr_download_attachments(args: &[String]) -> Result<CliCommand> {
+    let mut v = common(args, &["--profile", "--name", "--directory", "--output"])?;
+    let target = v.target()?;
+    let profile = v.take("--profile");
+    let name = v.take("--name");
+    let destination = match (v.take("--directory"), v.take("--output")) {
+        (Some(_), Some(_)) => {
+            return Err(Error(
+                "pr download-attachments accepts only one of --directory or --output.".into(),
+            ));
+        }
+        (Some(directory), None) => AttachmentDestination::Directory(directory),
+        (None, Some(_)) if name.is_none() => {
+            return Err(Error(
+                "pr download-attachments --output requires --name.".into(),
+            ));
+        }
+        (None, Some(output)) => AttachmentDestination::File(output),
+        (None, None) => {
+            return Err(Error(
+                "pr download-attachments requires --directory PATH or --name NAME --output PATH."
+                    .into(),
+            ));
+        }
+    };
+    Ok(CliCommand::PrDownloadAttachments {
+        target,
+        profile,
+        name,
+        destination,
     })
 }
 fn parse_checkout(args: &[String], clone: bool) -> Result<CliCommand> {

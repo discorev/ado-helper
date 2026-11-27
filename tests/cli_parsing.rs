@@ -1657,3 +1657,107 @@ fn pr_checks_rejects_short_interval_zero_timeout_and_timing_options_without_wait
         assert!(cli::parse(&args).is_err(), "{args:?}");
     }
 }
+
+#[test]
+fn parses_pr_attachments_with_every_target_form() {
+    assert_eq!(
+        cli::parse(&svec(&["pr", "attachments"])).unwrap(),
+        CliCommand::PrAttachments {
+            target: PullRequestTarget::CurrentBranch,
+            profile: None,
+        }
+    );
+    let url = "https://dev.azure.com/acme/Project/_git/Repo/pullrequest/42";
+    assert_eq!(
+        cli::parse(&svec(&["pr", "attachments", url, "--profile", "work"])).unwrap(),
+        CliCommand::PrAttachments {
+            target: PullRequestTarget::Url(url.into()),
+            profile: Some("work".into()),
+        }
+    );
+    assert!(cli::parse(&svec(&["pr", "attachments", "0"])).is_err());
+    assert!(cli::parse(&svec(&["pr", "attachments", "42", "--name", "a.png"])).is_err());
+}
+
+#[test]
+fn parses_pr_download_attachments_destinations() {
+    assert_eq!(
+        cli::parse(&svec(&[
+            "pr",
+            "download-attachments",
+            "42",
+            "--directory",
+            "/tmp/shots"
+        ]))
+        .unwrap(),
+        CliCommand::PrDownloadAttachments {
+            target: PullRequestTarget::Number(42),
+            profile: None,
+            name: None,
+            destination: AttachmentDestination::Directory("/tmp/shots".into()),
+        }
+    );
+    assert_eq!(
+        cli::parse(&svec(&[
+            "pr",
+            "download-attachments",
+            "--name",
+            "screenshot.png",
+            "--directory",
+            "/tmp/shots",
+            "--profile",
+            "work",
+        ]))
+        .unwrap(),
+        CliCommand::PrDownloadAttachments {
+            target: PullRequestTarget::CurrentBranch,
+            profile: Some("work".into()),
+            name: Some("screenshot.png".into()),
+            destination: AttachmentDestination::Directory("/tmp/shots".into()),
+        }
+    );
+    assert_eq!(
+        cli::parse(&svec(&[
+            "pr",
+            "download-attachments",
+            "42",
+            "--name",
+            "screenshot.png",
+            "--output",
+            "/tmp/one.png",
+        ]))
+        .unwrap(),
+        CliCommand::PrDownloadAttachments {
+            target: PullRequestTarget::Number(42),
+            profile: None,
+            name: Some("screenshot.png".into()),
+            destination: AttachmentDestination::File("/tmp/one.png".into()),
+        }
+    );
+}
+
+#[test]
+fn pr_download_attachments_rejects_missing_or_conflicting_destinations() {
+    let error = |args: &[&str]| {
+        let mut all = vec!["pr", "download-attachments"];
+        all.extend_from_slice(args);
+        cli::parse(&svec(&all)).unwrap_err().to_string()
+    };
+    assert!(error(&["42"]).contains("requires --directory PATH or --name NAME --output PATH"));
+    assert!(error(&["42", "--output", "/tmp/a.png"]).contains("--output requires --name"));
+    assert!(
+        error(&[
+            "42",
+            "--name",
+            "a.png",
+            "--directory",
+            "/tmp",
+            "--output",
+            "/tmp/a.png"
+        ])
+        .contains("only one of --directory or --output")
+    );
+    assert!(
+        error(&["42", "--directory", "/a", "--directory", "/b"]).contains("only be specified once")
+    );
+}

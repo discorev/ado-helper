@@ -1,4 +1,4 @@
-use super::{AdoClient, HttpTransport, integer, invalid_response, pagination};
+use super::{AdoClient, HttpRequest, HttpTransport, integer, invalid_response, pagination};
 use crate::{Error, Result, git::validate_ref};
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -424,6 +424,116 @@ impl<T: HttpTransport> AdoClient<T> {
             .cloned()
             .ok_or_else(invalid_response)
     }
+
+    /// Lists files attached to a pull request (images embedded in its description and comments).
+    /// The attachments API is preview-only, so this pins `7.1-preview.1`.
+    pub fn pull_request_attachments(
+        &self,
+        project: &str,
+        repository: &str,
+        pull_request_id: i64,
+    ) -> Result<Vec<Value>> {
+        self.validate_resource(project, repository, pull_request_id)?;
+        let id = pull_request_id.to_string();
+        let path = attachments_path(project, repository, &id);
+        self.get_object_response_version(&path, &[], Some(ATTACHMENTS_API_VERSION))?
+            .0
+            .get("value")
+            .and_then(Value::as_array)
+            .cloned()
+            .ok_or_else(invalid_response)
+    }
+
+    /// Downloads one pull request attachment's raw bytes by file name.
+    pub fn pull_request_attachment(
+        &self,
+        project: &str,
+        repository: &str,
+        pull_request_id: i64,
+        name: &str,
+    ) -> Result<Vec<u8>> {
+        let request = self.attachment_request("GET", project, repository, pull_request_id, name)?;
+        Ok(self.perform(&request)?.body)
+    }
+
+    /// Reads an attachment's size without downloading it, because the list endpoint does not
+    /// report sizes (and Azure DevOps rejects HEAD here). Requests the first byte: a 206 reply
+    /// carries the total in Content-Range; a server that ignores Range sends the whole file.
+    pub fn pull_request_attachment_size(
+        &self,
+        project: &str,
+        repository: &str,
+        pull_request_id: i64,
+        name: &str,
+    ) -> Result<u64> {
+        let mut request =
+            self.attachment_request("GET", project, repository, pull_request_id, name)?;
+        request.headers.insert("Range".into(), "bytes=0-0".into());
+        let response = self.perform(&request)?;
+        if response.status != 206 {
+            return Ok(response.body.len() as u64);
+        }
+        response
+            .headers
+            .get("content-range")
+            .and_then(|range| range.rsplit_once('/'))
+            .and_then(|(_, total)| total.parse().ok())
+            .ok_or_else(invalid_response)
+    }
+
+    fn attachment_request(
+        &self,
+        method: &str,
+        project: &str,
+        repository: &str,
+        pull_request_id: i64,
+        name: &str,
+    ) -> Result<HttpRequest> {
+        self.validate_resource(project, repository, pull_request_id)?;
+        validate_attachment_name(name)?;
+        let id = pull_request_id.to_string();
+        let mut path = attachments_path(project, repository, &id);
+        path.push(name);
+        let mut request =
+            self.make_request_version(method, &path, &[], Some(ATTACHMENTS_API_VERSION))?;
+        request
+            .headers
+            .insert("Accept".into(), "application/octet-stream".into());
+        Ok(request)
+    }
+}
+
+const ATTACHMENTS_API_VERSION: &str = "7.1-preview.1";
+
+fn attachments_path<'a>(project: &'a str, repository: &'a str, id: &'a str) -> Vec<&'a str> {
+    vec![
+        project,
+        "_apis",
+        "git",
+        "repositories",
+        repository,
+        "pullRequests",
+        id,
+        "attachments",
+    ]
+}
+
+/// An attachment name must be a plain file name: it becomes a URL path segment here and a file
+/// name when downloading into a directory, so separators, `.`/`..` and control characters are
+/// rejected.
+pub fn validate_attachment_name(name: &str) -> Result<()> {
+    if name.is_empty()
+        || name == "."
+        || name == ".."
+        || name.contains(['/', '\\'])
+        || name.chars().any(char::is_control)
+    {
+        return Err(Error(format!(
+            "'{}' is not a valid attachment file name.",
+            name.escape_default()
+        )));
+    }
+    Ok(())
 }
 
 fn pull_request_matches(

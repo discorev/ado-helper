@@ -66,6 +66,9 @@ const HELP: &str = "Usage:
   ado pr thread-status [TARGET] --thread-id N
       --status active|fixed|wontfix|closed|bydesign|pending [--profile NAME]
   ado pr changes [TARGET] [--profile NAME] [--iteration N]
+  ado pr attachments [TARGET] [--profile NAME]
+  ado pr download-attachments [TARGET] --directory PATH [--name NAME] [--profile NAME]
+  ado pr download-attachments [TARGET] --name NAME --output PATH [--profile NAME]
   ado pr clone [TARGET] [--profile NAME] [--directory PATH]
   ado pr diff [TARGET] [--profile NAME] [--directory PATH]
   ado pr edit-comment [TARGET] --thread-id N --comment-id N --body-file PATH
@@ -100,6 +103,9 @@ const HELP: &str = "Usage:
   ado pipeline open RUN [--project NAME] [--profile NAME]
 
 TARGET is an Azure DevOps PR URL or positive PR number. Omit it where allowed to use the current branch.
+pr attachments lists files attached to the PR, such as images embedded in its description.
+pr download-attachments writes each file's raw bytes into --directory (created if missing) or
+    one file to --output, overwriting existing files, and prints the saved paths as JSON.
 Work-item and pipeline commands derive the project from the current Azure Git remote unless --project is supplied.
 RUN is a positive build ID or https://dev.azure.com/ORG/PROJECT/_build/results?buildId=N.
 A build URL supplies the organization and project; a conflicting --project is rejected.
@@ -162,6 +168,14 @@ mod tests {
         let comment = help(&["pr", "comment", "-h"]).unwrap();
         assert_eq!(comment.matches("  ado pr comment ").count(), 3);
         assert!(!comment.contains("edit-comment"));
+        let list = help(&["pr", "attachments", "-h"]).unwrap();
+        assert!(list.starts_with("Usage:\n  ado pr attachments [TARGET] [--profile NAME]"));
+        assert!(!list.contains("ado pr download-attachments"));
+        let download = help(&["pr", "download-attachments", "-h"]).unwrap();
+        assert_eq!(
+            download.matches("  ado pr download-attachments ").count(),
+            2
+        );
         let wi = help(&["wi", "comment", "-h"]).unwrap();
         assert!(!wi.contains("ado wi comments"));
     }

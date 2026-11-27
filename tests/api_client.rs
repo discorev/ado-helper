@@ -1431,3 +1431,120 @@ fn policy_evaluations_rejects_bad_input_without_sending() {
     assert!(c.policy_evaluations("Project", -1).is_err());
     assert_eq!(c.transport.count(), 0)
 }
+
+fn raw(request: &HttpRequest, status: u16, body: &[u8], headers: &[(&str, &str)]) -> HttpResponse {
+    HttpResponse {
+        status,
+        url: request.url.clone(),
+        headers: headers
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .collect(),
+        body: body.to_vec(),
+    }
+}
+#[test]
+fn pull_request_attachments_list_uses_preview_version() {
+    let m = Mock::new(|r, _| {
+        assert_eq!(r.method, "GET");
+        assert_eq!(
+            r.url.path(),
+            "/acme/My%20Project/_apis/git/repositories/repo-id/pullRequests/7/attachments"
+        );
+        assert_eq!(query(r)["api-version"], "7.1-preview.1");
+        Ok(response(
+            r,
+            200,
+            &json!({"count":2,"value":[{"id":1,"displayName":"a.png"},{"id":2,"displayName":"b.png"}]}),
+            &[],
+        ))
+    });
+    let c = AdoClient::with_transport(Organization::parse("acme").unwrap(), "token", m);
+    let list = c
+        .pull_request_attachments("My Project", "repo-id", 7)
+        .unwrap();
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[1]["displayName"], "b.png");
+    assert_eq!(c.transport.count(), 1)
+}
+#[test]
+fn pull_request_attachment_downloads_raw_bytes_at_escaped_name() {
+    let png = [0x89, b'P', b'N', b'G', 0, 0xff];
+    let m = Mock::new(move |r, _| {
+        assert_eq!(r.method, "GET");
+        assert_eq!(
+            r.url.path(),
+            "/acme/Project/_apis/git/repositories/Repo/pullRequests/7/attachments/shot%20one%23.png"
+        );
+        assert_eq!(query(r)["api-version"], "7.1-preview.1");
+        assert_eq!(r.headers["Accept"], "application/octet-stream");
+        assert!(!r.headers.contains_key("Range"));
+        Ok(raw(r, 200, &png, &[]))
+    });
+    let c = AdoClient::with_transport(Organization::parse("acme").unwrap(), "token", m);
+    assert_eq!(
+        c.pull_request_attachment("Project", "Repo", 7, "shot one#.png")
+            .unwrap(),
+        png
+    );
+}
+#[test]
+fn pull_request_attachment_size_reads_content_range_or_falls_back_to_body() {
+    let m = Mock::new(|r, i| {
+        assert_eq!(r.headers["Range"], "bytes=0-0");
+        if i == 0 {
+            Ok(raw(r, 206, b"x", &[("content-range", "bytes 0-0/123456")]))
+        } else {
+            Ok(raw(r, 200, b"whole file", &[]))
+        }
+    });
+    let c = AdoClient::with_transport(Organization::parse("acme").unwrap(), "token", m);
+    assert_eq!(
+        c.pull_request_attachment_size("P", "R", 7, "a.png")
+            .unwrap(),
+        123456
+    );
+    assert_eq!(
+        c.pull_request_attachment_size("P", "R", 7, "a.png")
+            .unwrap(),
+        10
+    );
+}
+#[test]
+fn pull_request_attachment_size_rejects_206_without_a_total() {
+    let m = Mock::new(|r, _| Ok(raw(r, 206, b"x", &[("content-range", "bytes 0-0/*")])));
+    let c = AdoClient::with_transport(Organization::parse("acme").unwrap(), "token", m);
+    assert!(
+        c.pull_request_attachment_size("P", "R", 7, "a.png")
+            .is_err()
+    );
+}
+#[test]
+fn pull_request_attachment_rejects_unsafe_names_without_sending() {
+    let m = Mock::new(|_, _| panic!("no request expected"));
+    let c = AdoClient::with_transport(Organization::parse("acme").unwrap(), "token", m);
+    for name in ["", ".", "..", "../x.png", "a/b.png", "a\\b.png", "a\nb.png"] {
+        assert!(
+            c.pull_request_attachment("P", "R", 7, name).is_err(),
+            "{name:?}"
+        );
+        assert!(
+            c.pull_request_attachment_size("P", "R", 7, name).is_err(),
+            "{name:?}"
+        );
+    }
+    assert!(c.pull_request_attachment("P", "R", 0, "a.png").is_err());
+    assert_eq!(c.transport.count(), 0)
+}
+#[test]
+fn pull_request_attachment_error_hides_body_and_token() {
+    let secret = "attachment-secret-token";
+    let m = Mock::new(move |r, _| Ok(raw(r, 404, format!("private {secret}").as_bytes(), &[])));
+    let c = AdoClient::with_transport(Organization::parse("acme").unwrap(), secret, m);
+    let e = c
+        .pull_request_attachment("P", "R", 7, "missing.png")
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("404") && e.contains("missing.png"));
+    assert!(!e.contains(secret) && !e.contains("private"));
+}

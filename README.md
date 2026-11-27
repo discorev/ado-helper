@@ -69,6 +69,9 @@ ado pr auto-complete 123 --clear
 ado pr checks 123 --wait
 ado pr thread-status 123 --thread-id 456 --status fixed
 ado pr changes 123 --iteration 4
+ado pr attachments 123
+ado pr download-attachments 123 --directory /tmp/pr123
+ado pr download-attachments 123 --name screenshot.png --output /tmp/screenshot.png
 ado pr clone 123
 ado pr diff 123 --directory ~/Developer/ado-reviews/custom
 ```
@@ -90,6 +93,8 @@ Repeat `--add-required-reviewer` to add a reviewer as required, or to switch an 
 `pr auto-complete` sets auto-complete as the authenticated user, so Azure DevOps completes the PR itself once policies pass, instead of completing it immediately like `pr complete`. `--merge-strategy` is case-insensitive and also accepts the hyphenated `pr complete` forms (default `noFastForward`). Unlike `pr complete`, it deletes the source branch by default; pass `--keep-source-branch` to keep it. Other existing completion options, such as work-item transition and the merge commit message, are sent back unchanged so they are not reset. `--clear` cancels auto-complete and cannot be combined with the other options. Either way, it reads the PR back afterwards and confirms the change took effect.
 
 `pr vote` sets the authenticated user's vote: `--vote approve` (10), `approve-with-suggestions` (5), `reset` (0), `wait` (-5), or `reject` (-10). It reads the current reviewer entry, if any, and sends `isRequired` back unchanged so voting never drops a required-reviewer flag. `pr thread-status` sets a thread's resolution with `--thread-id N --status active|fixed|wontfix|closed|bydesign|pending`; get thread IDs from `ado pr threads`.
+
+`pr attachments` lists the files attached to a PR, such as images embedded in its description or comments, with each file's name, size in bytes, URL, ID, creation date and author. Those URLs need an authenticated request, so fetch them with `pr download-attachments` rather than a browser or `curl`. It writes the raw bytes of every attachment into `--directory PATH`, keeping their file names, or one attachment chosen with `--name NAME` either into `--directory` or to the exact path `--output PATH`. Missing directories are created and existing files are overwritten. It prints each saved file's name, absolute path and size as JSON. Attachment names containing a path separator, `.`/`..` or control characters are rejected. The list endpoint does not report sizes, so `pr attachments` requests the first byte of each file and reads the total from the `Content-Range` header.
 
 Clone and diff use only validated Azure SSH URLs, fetch the exact source and target refs, and verify their reviewed commit IDs. By default review checkouts live under `~/Developer/ado-reviews/ORG/REPO-pr-ID`. `ado` records their identity in `.git/ado-review.json`, refuses unmarked or dirty directories, disables hooks while refreshing, and disables external diff and text-conversion drivers. Cross-organization forks are rejected; same-organization forks use their separately validated source SSH URL.
 

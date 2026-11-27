@@ -201,6 +201,20 @@ impl Application {
                 profile,
                 iteration,
             } => self.pr_changes(target, profile.as_deref(), iteration)?,
+            CliCommand::PrAttachments { target, profile } => {
+                self.pr_attachments(target, profile.as_deref())?
+            }
+            CliCommand::PrDownloadAttachments {
+                target,
+                profile,
+                name,
+                destination,
+            } => self.pr_download_attachments(
+                target,
+                profile.as_deref(),
+                name.as_deref(),
+                destination,
+            )?,
             CliCommand::PrClone {
                 target,
                 profile,

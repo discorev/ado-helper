@@ -5,8 +5,8 @@ pub use ado_core::{
     ado_client::{AdoClient, HttpRequest, HttpResponse, HttpTransport},
     auth::{self, AuthOps},
     cli::{
-        self, AutoCompleteOptions, CliCommand, LinkType, PullRequestTarget, WorkItemLink,
-        WorkItemQuery,
+        self, AttachmentDestination, AutoCompleteOptions, CliCommand, LinkType, PullRequestTarget,
+        WorkItemLink, WorkItemQuery,
     },
     comment_anchor,
     git::*,

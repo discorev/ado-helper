@@ -760,7 +760,7 @@ impl<T: HttpTransport> AdoClient<T> {
                 };
                 match scope {
                     Some(scope) => format!(
-                        "{base} The PAT probably lacks {scope}; renew it with 'ado auth update NAME'."
+                        "{base} The PAT probably lacks {scope}; add it by editing the PAT in Azure DevOps (the token stays the same, so no 'ado auth update' is needed)."
                     ),
                     None => base,
                 }

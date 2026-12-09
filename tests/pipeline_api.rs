@@ -331,7 +331,7 @@ fn test_pagination_handles_exact_page_and_detects_repeated_pages() {
 }
 
 #[test]
-fn build_and_test_auth_errors_include_scope_renewal_and_server_message() {
+fn build_and_test_auth_errors_name_the_scope_to_add_and_server_message() {
     for status in [401, 403] {
         let c = client(Mock::new(move |r, _| {
             Ok(response(
@@ -346,7 +346,7 @@ fn build_and_test_auth_errors_include_scope_renewal_and_server_message() {
             c.build_log("Example Project", 123, 7).unwrap_err(),
         ] {
             assert!(error.0.contains("Build — Read (vso.build)"));
-            assert!(error.0.contains("ado auth update NAME"));
+            assert!(error.0.contains("editing the PAT in Azure DevOps"));
             assert!(error.0.contains("Example access denial"));
         }
         for error in [
@@ -355,7 +355,7 @@ fn build_and_test_auth_errors_include_scope_renewal_and_server_message() {
             c.test_results("Example Project", 11, false).unwrap_err(),
         ] {
             assert!(error.0.contains("Test Management — Read (vso.test)"));
-            assert!(error.0.contains("ado auth update NAME"));
+            assert!(error.0.contains("editing the PAT in Azure DevOps"));
             assert!(error.0.contains("Example access denial"));
         }
     }

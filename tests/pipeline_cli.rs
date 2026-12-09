@@ -304,3 +304,125 @@ fn pipeline_help_exits_successfully_without_accessing_profiles_or_running_comman
         assert!(text.contains("--top defaults to 25"));
     }
 }
+
+#[test]
+fn pipeline_approvals_parses_filters() {
+    assert_eq!(
+        parse(&["pipeline", "approvals"]).unwrap(),
+        CliCommand::PipelineApprovals {
+            pipeline: None,
+            run: None,
+            profile: None,
+            project: None
+        }
+    );
+    assert_eq!(
+        parse(&[
+            "pipeline",
+            "approvals",
+            "--pipeline",
+            "example-cd",
+            "--run",
+            "https://dev.azure.com/acme/Example%20Project/_build/results?buildId=42",
+            "--profile",
+            "work"
+        ])
+        .unwrap(),
+        CliCommand::PipelineApprovals {
+            pipeline: Some("example-cd".into()),
+            run: Some(PipelineTarget::Url {
+                organization: Organization::parse("acme").unwrap(),
+                project: "Example Project".into(),
+                id: 42
+            }),
+            profile: Some("work".into()),
+            project: None
+        }
+    );
+    for args in [
+        &["pipeline", "approvals", "42"][..],
+        &["pipeline", "approvals", "--run", "0"],
+        &["pipeline", "approvals", "--pipeline", "0"],
+    ] {
+        assert!(parse(args).is_err(), "{args:?}");
+    }
+}
+
+#[test]
+fn pipeline_approval_requires_guid_decision_and_comment() {
+    assert_eq!(
+        parse(&[
+            "pipeline",
+            "approval",
+            "4CAF17A0-D993-4E64-A114-93E5EEE695CE",
+            "--decision",
+            "reject",
+            "--comment",
+            "Superseded by run 193980",
+            "--project",
+            "Example Project"
+        ])
+        .unwrap(),
+        CliCommand::PipelineApproval {
+            id: "4caf17a0-d993-4e64-a114-93e5eee695ce".into(),
+            approve: false,
+            comment: "Superseded by run 193980".into(),
+            profile: None,
+            project: Some("Example Project".into())
+        }
+    );
+    let id = "4caf17a0-d993-4e64-a114-93e5eee695ce";
+    assert!(matches!(
+        parse(&[
+            "pipeline",
+            "approval",
+            id,
+            "--decision",
+            "approve",
+            "--comment",
+            "Ship"
+        ]),
+        Ok(CliCommand::PipelineApproval { approve: true, .. })
+    ));
+    for args in [
+        &[
+            "pipeline",
+            "approval",
+            "--decision",
+            "approve",
+            "--comment",
+            "x",
+        ][..],
+        &[
+            "pipeline",
+            "approval",
+            "193967",
+            "--decision",
+            "approve",
+            "--comment",
+            "x",
+        ],
+        &["pipeline", "approval", id, "--comment", "x"],
+        &[
+            "pipeline",
+            "approval",
+            id,
+            "--decision",
+            "approved",
+            "--comment",
+            "x",
+        ],
+        &["pipeline", "approval", id, "--decision", "approve"],
+        &[
+            "pipeline",
+            "approval",
+            id,
+            "--decision",
+            "approve",
+            "--comment",
+            " ",
+        ],
+    ] {
+        assert!(parse(args).is_err(), "{args:?}");
+    }
+}

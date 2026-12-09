@@ -1,6 +1,7 @@
 use super::{CliCommand, multi_values};
 use crate::{
-    Error, Result, git::validate_ref, organization::Organization, platform::is_swift_control,
+    Error, Result, ado_client::is_guid, git::validate_ref, organization::Organization,
+    platform::is_swift_control,
 };
 use percent_encoding::percent_decode_str;
 use url::Url;
@@ -102,6 +103,8 @@ pub(super) fn parse(args: &[String], command: &str) -> Result<CliCommand> {
         "show" | "open" => (&[], &[]),
         "log" => (&["--log-id", "--tail"], &["--failed"]),
         "tests" => (&[], &["--all"]),
+        "approvals" => (&["--pipeline", "--run"], &[]),
+        "approval" => (&["--decision", "--comment"], &[]),
         _ => {
             return Err(Error(format!(
                 "Unknown command 'pipeline {command}'. Run 'ado help' for usage."
@@ -118,7 +121,38 @@ pub(super) fn parse(args: &[String], command: &str) -> Result<CliCommand> {
             return Err(Error(format!("{flag} must not be empty.")));
         }
     }
-    if command == "list" || command == "runs" {
+    if command == "approval" {
+        let id = v
+            .positional
+            .take()
+            .ok_or_else(|| Error("pipeline approval requires APPROVAL_ID.".into()))?;
+        if !is_guid(&id) {
+            return Err(Error(
+                "APPROVAL_ID must be a GUID from 'ado pipeline approvals'.".into(),
+            ));
+        }
+        let approve = match v.take("--decision").as_deref() {
+            Some("approve") => true,
+            Some("reject") => false,
+            _ => {
+                return Err(Error(
+                    "pipeline approval requires --decision approve|reject.".into(),
+                ));
+            }
+        };
+        let comment = v
+            .take("--comment")
+            .filter(|comment| !comment.trim().is_empty())
+            .ok_or_else(|| Error("pipeline approval requires a nonempty --comment.".into()))?;
+        return Ok(CliCommand::PipelineApproval {
+            id: id.to_ascii_lowercase(),
+            approve,
+            comment,
+            profile,
+            project,
+        });
+    }
+    if command == "list" || command == "runs" || command == "approvals" {
         if v.positional.is_some() {
             return Err(Error(format!(
                 "pipeline {command} does not accept a positional argument."
@@ -138,6 +172,17 @@ pub(super) fn parse(args: &[String], command: &str) -> Result<CliCommand> {
             return Err(Error(
                 "--pipeline must be a positive definition ID or a nonempty name.".into(),
             ));
+        }
+        if command == "approvals" {
+            return Ok(CliCommand::PipelineApprovals {
+                pipeline,
+                run: v
+                    .take("--run")
+                    .map(|run| PipelineTarget::parse(&run))
+                    .transpose()?,
+                profile,
+                project,
+            });
         }
         let branch = v
             .take("--branch")

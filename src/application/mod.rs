@@ -71,6 +71,30 @@ impl Application {
                 profile,
                 project,
             } => self.pipeline_tests(target, all, profile.as_deref(), project.as_deref())?,
+            CliCommand::PipelineApprovals {
+                pipeline,
+                run,
+                profile,
+                project,
+            } => self.pipeline_approvals(
+                pipeline.as_deref(),
+                run,
+                profile.as_deref(),
+                project.as_deref(),
+            )?,
+            CliCommand::PipelineApproval {
+                id,
+                approve,
+                comment,
+                profile,
+                project,
+            } => self.pipeline_approval(
+                &id,
+                approve,
+                &comment,
+                profile.as_deref(),
+                project.as_deref(),
+            )?,
             CliCommand::PipelineOpen {
                 target,
                 profile,

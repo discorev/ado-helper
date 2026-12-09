@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use std::io::{self, Write};
 use url::Url;
 
+mod approvals;
 mod output;
 use output::{
     definition_output, failed_task_logs, run_output, tail_lines, test_run_output, timeline_output,

@@ -11,6 +11,7 @@ use std::{
 };
 use url::Url;
 
+mod approvals;
 pub mod builds;
 mod pull_requests;
 mod work_items;
@@ -746,7 +747,11 @@ impl<T: HttpTransport> AdoClient<T> {
             let path = percent_encoding::percent_decode_str(req.url.path()).decode_utf8_lossy();
             let base: String = match res.status{401=>"Azure DevOps rejected authentication (HTTP 401). Renew the affected profile with 'ado auth update NAME'.".into(),403=>"Azure DevOps denied access (HTTP 403). Check the profile's PAT scopes and account permissions for this repository.".into(),s=>format!("Azure DevOps returned HTTP {s} for {} {path}.",req.method)};
             let base = if matches!(res.status, 401 | 403) {
-                let scope = if req.url.path().contains("/_apis/build/") {
+                let path = req.url.path();
+                let scope = if req.method == "PATCH" && path.ends_with("/_apis/pipelines/approvals")
+                {
+                    Some("Build — Read & execute (vso.build_execute)")
+                } else if path.contains("/_apis/build/") || path.contains("/_apis/pipelines/") {
                     Some("Build — Read (vso.build)")
                 } else if req.url.path().contains("/_apis/test/") {
                     Some("Test Management — Read (vso.test)")
@@ -775,7 +780,7 @@ fn server_message(body: &[u8]) -> Option<String> {
     let message = value.get("message")?.as_str()?.trim();
     (!message.is_empty()).then(|| message.chars().take(400).collect())
 }
-fn is_guid(value: &str) -> bool {
+pub fn is_guid(value: &str) -> bool {
     let groups: Vec<&str> = value.split('-').collect();
     groups.iter().map(|g| g.len()).eq([8, 4, 4, 4, 12])
         && groups

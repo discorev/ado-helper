@@ -101,6 +101,9 @@ const HELP: &str = "Usage:
   ado pipeline log RUN (--log-id N | --failed) [--tail N] [--project NAME] [--profile NAME]
   ado pipeline tests RUN [--all] [--project NAME] [--profile NAME]
   ado pipeline open RUN [--project NAME] [--profile NAME]
+  ado pipeline approvals [--pipeline ID|NAME] [--run RUN] [--project NAME] [--profile NAME]
+  ado pipeline approval APPROVAL_ID --decision approve|reject --comment TEXT
+      [--project NAME] [--profile NAME]
 
 TARGET is an Azure DevOps PR URL or positive PR number. Omit it where allowed to use the current branch.
 pr attachments lists files attached to the PR, such as images embedded in its description.
@@ -114,6 +117,7 @@ Pipeline --status: none|inProgress|completed|cancelling|postponed|notStarted|all
 Pipeline --result: none|succeeded|partiallySucceeded|failed|canceled.
 Pipeline log prints raw text; --tail keeps the last N lines per log (0 prints no log lines).
 Pipeline tests includes failed results by default; --all includes all outcomes.
+Pipeline approvals lists pending approvals newest first; pipeline approval acts on one as you.
 Command data is written as JSON; log prints raw text and open commands print the URL before launching it.
 --field sets any field by reference name (e.g. Custom.Severity=High); wi fields --type TYPE lists reference names and allowed values.
 --link TYPE:ID (repeatable) links this work item to another; TYPE is parent, child, related,

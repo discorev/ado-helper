@@ -1,6 +1,6 @@
 # ado helper
 
-`ado` is a small macOS and Linux command-line tool for Azure DevOps pull-request review, work-item automation and read-only pipeline diagnostics. It stores PATs in the native credential store, emits JSON for review data, and uses the SSH identity already configured for Git clones. It never passes a PAT to Git.
+`ado` is a small macOS and Linux command-line tool for Azure DevOps pull-request review, work-item automation, read-only pipeline diagnostics and pipeline approvals. It stores PATs in the native credential store, emits JSON for review data, and uses the SSH identity already configured for Git clones. It never passes a PAT to Git.
 
 Requires Rust 1.91 or later. Build and test the offline-capable code with:
 
@@ -42,7 +42,7 @@ ado auth update work
 
 The command opens the organization PAT form unless `--no-browser` is supplied, explains the required scopes, reads the PAT with hidden terminal input, verifies its identity, asks before saving, then stores it in macOS Keychain or Linux Secret Service. Profiles map organizations to identities; profile files contain no tokens. `auth status` only reads local profile metadata unless `--check` is supplied. `auth remove NAME` removes local profile and credential-store data; it does not revoke the PAT in Azure DevOps.
 
-Replace the placeholders with the organisation name from each ADO URL; one profile per organisation lets you use a different identity for each. Select **Code → Read & write** (`vso.code_write`), **Pull Request Threads → Read & write** (`vso.threads_full`, for comments), **Work Items → Read & write** (`vso.work_write`), **Identity → Read** (`vso.identity`, to resolve `--reviewer`/`--add-reviewer` emails and names to identity IDs), **Build → Read** (`vso.build`, for pipeline commands), and **Test Management → Read** (`vso.test`, for pipeline test discovery and results) under custom scopes (use **Show all scopes**). Creating or updating pull requests requires **Code → Read & write**; the Pull Request Threads scope covers comments only. Existing PATs created with **Code → Read** or without work-item write access may need to be regenerated before using the new PR mutations or `ado wi` commands. Existing PATs without **Build → Read** and **Test Management → Read** need to be regenerated with those scopes before using pipeline diagnostics; save the replacement with `ado auth update NAME`. No Azure subscription login or Azure CLI configuration is used. Setup verifies the account identity; it cannot attest to the scope selections you made in the browser. [Microsoft scope reference](https://learn.microsoft.com/en-us/azure/devops/integrate/get-started/authentication/oauth?view=azure-devops).
+Replace the placeholders with the organisation name from each ADO URL; one profile per organisation lets you use a different identity for each. Select **Code → Read & write** (`vso.code_write`), **Pull Request Threads → Read & write** (`vso.threads_full`, for comments), **Work Items → Read & write** (`vso.work_write`), **Identity → Read** (`vso.identity`, to resolve `--reviewer`/`--add-reviewer` emails and names to identity IDs), **Build → Read & execute** (`vso.build_execute`, for pipeline commands; **Build → Read** covers everything except approving or rejecting pipeline approvals), and **Test Management → Read** (`vso.test`, for pipeline test discovery and results) under custom scopes (use **Show all scopes**). Creating or updating pull requests requires **Code → Read & write**; the Pull Request Threads scope covers comments only. Existing PATs created with **Code → Read** or without work-item write access may need to be regenerated before using the new PR mutations or `ado wi` commands. Existing PATs without **Build → Read** and **Test Management → Read** need to be regenerated with those scopes before using pipeline diagnostics, and PATs with only **Build → Read** need **Build → Read & execute** before using `ado pipeline approval`; save the replacement with `ado auth update NAME`. No Azure subscription login or Azure CLI configuration is used. Setup verifies the account identity; it cannot attest to the scope selections you made in the browser. [Microsoft scope reference](https://learn.microsoft.com/en-us/azure/devops/integrate/get-started/authentication/oauth?view=azure-devops).
 
 Profile metadata is stored in `~/.config/ado/profiles.json`; PATs are stored only in the macOS login Keychain or Linux Secret Service. On macOS, the native executable is trusted for its own items; other executables remain subject to Keychain approval. Install before adding profiles. Rebuilding or moving the executable can require renewed Keychain approval on macOS.
 
@@ -171,7 +171,7 @@ Work items link to each other with `--link TYPE:ID` (repeatable) on `wi create` 
 
 ## Pipeline diagnostics
 
-Pipeline commands are read-only and use the Build and Test REST APIs. Like `wi`, they derive the project from the current Azure Git remote unless `--project NAME` is supplied, and accept `--profile NAME`. A run target is a positive build ID or a full `https://dev.azure.com/acme/Example%20Project/_build/results?buildId=123` URL. A URL supplies its organization and project without requiring a Git checkout; a conflicting `--project` or profile organization is rejected.
+Pipeline commands use the Build, Test and Approvals and Checks REST APIs. All of them are read-only except `pipeline approval`, which approves or rejects a pipeline approval. Like `wi`, they derive the project from the current Azure Git remote unless `--project NAME` is supplied, and accept `--profile NAME`. A run target is a positive build ID or a full `https://dev.azure.com/acme/Example%20Project/_build/results?buildId=123` URL. A URL supplies its organization and project without requiring a Git checkout; a conflicting `--project` or profile organization is rejected.
 
 ```sh
 ado pipeline list --name "example-*"
@@ -196,6 +196,43 @@ The JSON output contracts for pipelines are:
 - `pipeline show`: the same run object, plus `timeline: [{id, parentId, name, type, state, result, startTime, finishTime, logId, issues}]` and `tests: {exists, count}`.
 - `pipeline tests`: `{buildId, runs: [{id, name, state, total, passed, failed, notExecuted, results}]}`. Each result is `{id, testName, automatedTestName, outcome, errorMessage, stackTrace, durationInMs, testRun: {id, name}}`. Run counts always cover all outcomes, even when only failed results are returned.
 - `pipeline log`: raw log text, not JSON. `pipeline open`: the web URL as one text line, not JSON.
+- `pipeline approvals`: an array of approvals, described under [Pipeline approvals](#pipeline-approvals). `pipeline approval`: one approval object in the same shape, as Azure DevOps returned it after the update.
+
+### Pipeline approvals
+
+YAML pipelines pause at a stage whose environment (or other protected resource) has an **Approval** check. These commands list those pending approvals and act on one, so an agent can approve the newest run in a stack and reject superseded ones.
+
+```sh
+ado pipeline approvals
+ado pipeline approvals --pipeline example-cd
+ado pipeline approvals --run 123
+ado pipeline approval 4caf17a0-d993-4e64-a114-93e5eee695ce --decision approve --comment "Deploying the newest run"
+ado pipeline approval 3ce962b3-a57c-4801-aa09-a22a24daf725 --decision reject --comment "Superseded by run 124"
+```
+
+`pipeline approvals` lists only pending approvals in the project, newest first. `--pipeline` (definition ID or exact name, as for `pipeline runs`) and `--run` (build ID or build URL) narrow the list; both filter the project's pending approvals locally, because the Approvals API cannot filter by pipeline. Each entry is:
+
+```json
+{
+  "id": "4caf17a0-d993-4e64-a114-93e5eee695ce",
+  "status": "pending",
+  "canApprove": true,
+  "createdOn": "2026-12-09T15:13:46.74Z",
+  "timeoutMinutes": 240,
+  "expiresOn": "2026-12-09T19:13:46Z",
+  "pipeline": {"id": 1948, "name": "example-cd"},
+  "run": {"id": 193973, "buildNumber": "20261209.4", "url": "https://dev.azure.com/acme/Example%20Project/_build/results?buildId=193973"},
+  "stage": "Deploy",
+  "resource": {"type": "environment", "id": "71", "name": "example-dev"},
+  "instructions": null,
+  "minRequiredApprovers": 1,
+  "approvers": [{"displayName": "Ada Example", "uniqueName": "ada@example.com", "status": "pending", "actualApprover": null, "comment": null}]
+}
+```
+
+`canApprove` is true when Azure DevOps grants the authenticated user `update` permission on the approval. `approvers` lists each assigned approver's step. The Approvals API does not return the stage, the guarded resource or the timeout, so each run's timeline links the approval to its checkpoint and stage, the checkpoint's check suite names the resource and check configuration, and the configuration gives `timeoutMinutes`. `expiresOn` is `createdOn` plus that timeout, in whole seconds. These context fields are `null` when Azure DevOps does not provide them. All of these reads need only **Build → Read**.
+
+`pipeline approval APPROVAL_ID --decision approve|reject --comment TEXT` acts on the approval as the authenticated user. The comment is required and is recorded against the approval. It first reads the approval and refuses, without changing anything, if the approval is not pending or the user lacks `update` permission. It prints the updated approval in the list shape. Azure DevOps rejects the whole approval on one rejection; when several approvers are required, one approval can leave the status `pending`. If the returned status does not reflect the decision, the command prints the approval and exits non-zero. Approving or rejecting needs **Build → Read & execute** (`vso.build_execute`); Microsoft also lists **Pipeline Resources → Use** (`vso.pipelineresources_use`) for this endpoint.
 
 The JSON output contracts for pull-request mutations and queries are:
 

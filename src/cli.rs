@@ -138,6 +138,19 @@ pub enum CliCommand {
         profile: Option<String>,
         project: Option<String>,
     },
+    PipelineApprovals {
+        pipeline: Option<String>,
+        run: Option<PipelineTarget>,
+        profile: Option<String>,
+        project: Option<String>,
+    },
+    PipelineApproval {
+        id: String,
+        approve: bool,
+        comment: String,
+        profile: Option<String>,
+        project: Option<String>,
+    },
     AuthAdd {
         name: String,
         organization: String,

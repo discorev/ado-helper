@@ -390,9 +390,67 @@ fn pipeline_client_validation_prevents_requests() {
 }
 
 #[test]
-fn pipeline_scope_instructions_include_both_read_scopes() {
+fn pipeline_scope_instructions_include_build_execute_and_test_read() {
     let text = auth::scope_instructions(&Organization::parse("acme").unwrap());
-    assert!(text.contains("Required for pipelines: Build — Read (vso.build)"));
+    assert!(text.contains("Required for pipelines: Build — Read & execute (vso.build_execute;"));
     assert!(text.contains("Required for pipeline tests: Test Management — Read (vso.test)"));
     assert!(!text.contains("Not needed by current ado commands"));
+}
+
+const APPROVAL: &str = "11111111-1111-1111-1111-111111111111";
+
+#[test]
+fn approval_requests_validate_ids_before_sending() {
+    let c = client(Mock::new(|r, _| {
+        Ok(response(r, 200, &json!({"value":[]}), &[]))
+    }));
+    assert!(
+        c.approvals("Example Project", &["not-a-guid"], None)
+            .is_err()
+    );
+    assert!(
+        c.update_approval("Example Project", "not-a-guid", "approved", "ok")
+            .is_err()
+    );
+    assert!(
+        c.update_approval("Example Project", APPROVAL, "skipped", "ok")
+            .is_err()
+    );
+    assert!(c.approvals(" ", &[], None).is_err());
+    assert_eq!(c.transport.count(), 0);
+}
+
+#[test]
+fn approval_update_rejects_a_response_for_another_approval() {
+    let c = client(Mock::new(|r, _| {
+        Ok(response(
+            r,
+            200,
+            &json!({"value":[{"id":"22222222-2222-2222-2222-222222222222","status":"approved"}]}),
+            &[],
+        ))
+    }));
+    assert!(
+        c.update_approval("Example Project", APPROVAL, "approved", "ok")
+            .is_err()
+    );
+}
+
+#[test]
+fn approval_scope_errors_name_the_missing_build_scope() {
+    let c = client(Mock::new(|r, _| Ok(response(r, 403, &json!({}), &[]))));
+    let error = c
+        .update_approval("Example Project", APPROVAL, "rejected", "Superseded")
+        .unwrap_err();
+    assert!(
+        error
+            .0
+            .contains("Build — Read & execute (vso.build_execute)"),
+        "{}",
+        error.0
+    );
+    let error = c.approvals("Example Project", &[], None).unwrap_err();
+    assert!(error.0.contains("Build — Read (vso.build)"), "{}", error.0);
+    let error = c.check_configuration("Example Project", 8).unwrap_err();
+    assert!(error.0.contains("Build — Read (vso.build)"), "{}", error.0);
 }
